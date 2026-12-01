@@ -24,7 +24,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        @import url('https://googleapis.com');
 
         :root {
             color-scheme: light !important;
@@ -90,6 +90,21 @@ st.markdown(
             border: 1px solid #cbd5e1 !important;
             box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
             padding: 10px;
+        }
+
+        /* Estilo visual do menu de navegação horizontal */
+        div[data-testid="stRadio"] > div[role="radiogroup"] {
+            background-color: #ffffff;
+            padding: 8px 12px;
+            border-radius: 12px;
+            border: 1px solid #cbd5e1;
+            gap: 12px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+        }
+        div[data-testid="stRadio"] label p {
+            font-weight: 600 !important;
+            color: #0f172a !important;
+            font-size: 0.9rem !important;
         }
 
         section[data-testid="stSidebar"] {
@@ -251,14 +266,15 @@ if sub_sel == "Todos (SIN Consolidado)":
             ger_eolica=("ger_eolica", "sum"),
             ger_solar=("ger_solar", "sum"),
         )
-        .sort_values("data")
-    )
+.sort_values("data")
+)
     df_view["subsistema"] = "SIN Consolidado"
     df_view["risco_hidrologico"] = df_view["ear_pct"].apply(classificar_risco_hidrologico)
 else:
     df_view = df_periodo[df_periodo["subsistema"] == sub_sel].sort_values("data").copy()
 
-# Cálculos dos KPIs
+#Cálculos dos KPIs#
+
 ultima_linha = df_view.tail(1).squeeze()
 primeira_linha = df_view.head(1).squeeze()
 carga_media = float(df_view["carga_mwmed"].mean())
@@ -278,7 +294,7 @@ pct_renovavel = (total_renovavel / max(total_gerado, 1.0)) * 100.0
 pld_medio = float(df_view["pld_rs_mwh"].mean())
 pld_atual = float(ultima_linha["pld_rs_mwh"])
 
-"Cards de KPI (4 colunas)"
+#Cards de KPI (4 colunas)#
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric(
@@ -306,7 +322,7 @@ delta=f"Atual: R$ {pld_atual:.2f}/MWh",
 delta_color="off",
 )
 
-"Melhoria 2: Diagnóstico Automático Inteligente da Sala de Situação"
+#Diagnóstico Automático Inteligente#
 
 insights = gerar_diagnostico_inteligente(
 subsistema=sub_sel,
@@ -340,23 +356,30 @@ unsafe_allow_html=True,
 )
 st.write("")
 
-#Abas Analíticas#
+#Menu de Navegação Exclusivo (Renderiza apenas a visão escolhida)#
 
-aba_operacao, aba_previsao, aba_simulador, aba_dados = st.tabs(
-[
+OPCOES_SECAO = [
 "📊 Operação & Mapa do SIN",
 "🔮 Previsão 7 Dias (Forecast)",
 "🏭 Simulador de Custo Industrial",
 "📋 Consolidado Regional & CSV",
 ]
+secao_ativa = st.radio(
+"Selecione a visão analítica:",
+options=OPCOES_SECAO,
+horizontal=True,
+label_visibility="collapsed",
 )
+st.write("")
 CORES_RISCO = {
 "Confortável": "#16a34a",
 "Atenção": "#f59e0b",
 "Crítico": "#dc2626",
 }
-with aba_operacao:
-# Linha 1 da Aba Operação: Mapa dos Subsistemas + Composição de Geração
+
+#VISÃO 1: OPERAÇÃO & MAPA DO SIN#
+
+if secao_ativa == "📊 Operação & Mapa do SIN":
     col_mapa, col_matriz = st.columns((1.0, 1.15), gap="medium")
 with col_mapa:
     with st.container(border=True):
@@ -459,7 +482,6 @@ yaxis=dict(title="MWmed", gridcolor="#f1f5f9"),
 hovermode="x unified",
 )
 st.plotly_chart(fig_area, use_container_width=True)
-# Linha 2 da Aba Operação: EAR x PLD + Curva de Carga
 col_dual, col_carga = st.columns((1.0, 1.0), gap="medium")
 with col_dual:
     with st.container(border=True):
@@ -530,7 +552,10 @@ margin=dict(l=10, r=10, t=20, b=10),
 yaxis=dict(gridcolor="#f1f5f9"),
 )
 st.plotly_chart(fig_carga, use_container_width=True)
-with aba_previsao:
+
+#VISÃO 2: PREVISÃO 7 DIAS (FORECAST)#
+
+if secao_ativa == "🔮 Previsão 7 Dias (Forecast)":
     df_forecast = gerar_previsao_7_dias(df_view)
 df_hist_recente = df_view.tail(14).copy()
 col_f1, col_f2 = st.columns(2, gap="medium")
@@ -686,7 +711,10 @@ df_fc_tab.style.format(
 use_container_width=True,
 hide_index=True,
 )
-with aba_simulador:
+
+#VISÃO 3: SIMULADOR DE CUSTO INDUSTRIAL#
+
+if secao_ativa == "🏭 Simulador de Custo Industrial":
     with st.container(border=True):
         st.markdown(
 '🏭 Simulador de Exposição Tarifária e Eficiência Energética Industrial',
@@ -754,7 +782,7 @@ color_discrete_sequence=["#16a34a", "#1d4ed8", "#dc2626"],
 labels={"Custo_Mensal_RS": "Custo Mensal Estimado (R$)"},
 )
 fig_sim.update_layout(
-height=270,
+height=290,
 showlegend=False,
 plot_bgcolor="rgba(0,0,0,0)",
 paper_bgcolor="rgba(0,0,0,0)",
@@ -762,11 +790,14 @@ margin=dict(l=10, r=10, t=20, b=10),
 yaxis=dict(gridcolor="#f1f5f9"),
 )
 st.plotly_chart(fig_sim, use_container_width=True)
-with aba_dados:
+
+#VISÃO 4: CONSOLIDADO REGIONAL & CSV#
+
+if secao_ativa == "📋 Consolidado Regional & CSV":
     with st.container(border=True):
         col_hdr, col_dl = st.columns((3.5, 1.0))
-with col_hdr:
-    st.markdown(
+    with col_hdr:
+        st.markdown(
 '📋 Consolidado Operacional por Subsistema (SIN)',
 unsafe_allow_html=True,
 )

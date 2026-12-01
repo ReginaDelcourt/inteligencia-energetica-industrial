@@ -215,7 +215,6 @@ def carregar_dados_ons_ou_fallback(dias: int = 90):
     status = f"Base Operacional SIN • Sincronizado às {agora_br.strftime('%d/%m %H:%M')} (Brasília)"
     return df_base, status, False
 
-
 def gerar_previsao_7_dias(df_serie: pd.DataFrame) -> pd.DataFrame:
     df_ord = df_serie.sort_values("data").tail(14).reset_index(drop=True)
     if len(df_ord) < 3:
