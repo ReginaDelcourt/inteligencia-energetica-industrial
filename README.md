@@ -34,3 +34,7 @@ O projeto integra séries diárias de **Carga de Energia (MWmed)**, **Energia Ar
 ├── dados_sin.py             # Conector com Dados Abertos ONS (AWS S3) e série histórica de fallback
 ├── requirements.txt         # Dependências do projeto
 └── README.md                # Documentação do repositório
+
+
+O repositório contém as principais funcionalidades como o diagnóstico operacional automático, mapa georreferenciado dos subsistemas, previsão de 7 dias (forecast preditivo), matriz elétrica, simulador financeiro "E se?" e ingestão de dados oficiais.
+A stack tecnológica utiliza Python 3.10+, Streamlit, Pandas, Requests, Plotly Express e Graph Objects. A estrutura do projeto organiza os arquivos .streamlit/config.toml, app.py, dados_sin.py, requirements.txt, prd.md e README.md. O guia de execução local detalha o clone do repositório, instalação de dependências via requirements.txt e inicialização do Streamlit, além de listar as fontes de dados públicos do ONS e CCEE.

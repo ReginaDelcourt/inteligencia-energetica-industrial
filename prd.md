@@ -50,3 +50,15 @@ ASCII
 		• Cálculo em tempo real do Custo Mensal Estimado (R$), Custo Anual Projetado (R$) e Impacto de Risco caso o PLD suba para o patamar de escassez hídrica — com gráfico de barras comparando cenário base vs. cenário de estresse hídrico e exportação de relatório em .csv.
 	• Aba 3 — Dados Consolidados & Exportação:
 		• Tabela detalhada por subsistema com Carga Média, EAR (%), Geração Térmica, PLD Médio e Nível de Alerta Operacional + botão de download .csv.
+
+
+O público-alvo abrange gestores de utilidades, engenheiros de confiabilidade e analistas de mercado.
+Os requisitos funcionais detalhados no PRD incluem:
+• RF01: Integração com dados abertos do ONS com cache, fallback de 90 dias e upload de arquivos .csv.
+• RF02: Exibição de 4 KPIs e Motor de Diagnóstico Inteligente com alertas e recomendações ESG/I-REC.
+• RF03: Visualização geoespacial (mapa dos subsistemas), composição da matriz elétrica, correlação EAR × PLD e curva de carga diária na Aba 1.
+• RF04: Previsão de curto prazo de 7 dias para Carga Elétrica e PLD com intervalo de confiança e banda de volatilidade na Aba 2.
+• RF05: Simulador financeiro industrial "E se?" para cálculo comparativo de OPEX na Aba 3.
+• RF06: Tabela consolidada por subsistema e exportação em .csv (UTF-8) na Aba 4.
+Os requisitos não funcionais garantem responsividade, legibilidade com tema claro forçado e execução baseada 100% em fontes públicas abertas.
+

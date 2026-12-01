@@ -10,6 +10,9 @@ FUSO_BR = ZoneInfo("America/Sao_Paulo")
 SUBSISTEMAS_INFO = {
     "Sudeste/Centro-Oeste": {
         "sigla": "SE",
+        "lat": -21.50,
+        "lon": -45.50,
+        "polo_principal": "RJ / SP / MG / ES",
         "carga_base": 41500.0,
         "ear_base": 62.4,
         "pld_base": 118.50,
@@ -17,6 +20,9 @@ SUBSISTEMAS_INFO = {
     },
     "Sul": {
         "sigla": "S",
+        "lat": -27.50,
+        "lon": -51.20,
+        "polo_principal": "PR / SC / RS",
         "carga_base": 13200.0,
         "ear_base": 71.8,
         "pld_base": 112.40,
@@ -24,6 +30,9 @@ SUBSISTEMAS_INFO = {
     },
     "Nordeste": {
         "sigla": "NE",
+        "lat": -9.40,
+        "lon": -40.50,
+        "polo_principal": "BA / PE / CE / RN",
         "carga_base": 12800.0,
         "ear_base": 58.2,
         "pld_base": 96.80,
@@ -31,6 +40,9 @@ SUBSISTEMAS_INFO = {
     },
     "Norte": {
         "sigla": "N",
+        "lat": -4.20,
+        "lon": -53.80,
+        "polo_principal": "PA / AM / TO",
         "carga_base": 7400.0,
         "ear_base": 66.5,
         "pld_base": 104.20,
@@ -90,6 +102,9 @@ def gerar_serie_historica_base(dias: int = 90) -> pd.DataFrame:
                 {
                     "data": dt.date(),
                     "subsistema": sub,
+                    "lat": cfg["lat"],
+                    "lon": cfg["lon"],
+                    "polo_principal": cfg["polo_principal"],
                     "carga_mwmed": carga,
                     "ear_pct": ear,
                     "pld_rs_mwh": pld,
@@ -199,3 +214,127 @@ def carregar_dados_ons_ou_fallback(dias: int = 90):
 
     status = f"Base Operacional SIN • Sincronizado às {agora_br.strftime('%d/%m %H:%M')} (Brasília)"
     return df_base, status, False
+
+
+def gerar_previsao_7_dias(df_serie: pd.DataFrame) -> pd.DataFrame:
+    df_ord = df_serie.sort_values("data").tail(14).reset_index(drop=True)
+    if len(df_ord) < 3:
+        return pd.DataFrame()
+
+    n = len(df_ord)
+    x_vals = list(range(n))
+    x_mean = sum(x_vals) / n
+
+    def regressao_linear(y_series):
+        y_vals = [float(v) for v in y_series]
+        y_mean = sum(y_vals) / n
+        num = sum((x - x_mean) * (y - y_mean) for x, y in zip(x_vals, y_vals))
+        den = sum((x - x_mean) ** 2 for x in x_vals) or 1.0
+        slope = num / den
+        intercept = y_mean - slope * x_mean
+        residuos = [y - (intercept + slope * x) for x, y in zip(x_vals, y_vals)]
+        std_err = math.sqrt(sum(r * r for r in residuos) / max(1, n - 2))
+        return intercept, slope, std_err
+
+    int_carga, slp_carga, std_carga = regressao_linear(df_ord["carga_mwmed"])
+    int_pld, slp_pld, std_pld = regressao_linear(df_ord["pld_rs_mwh"])
+
+    ultima_data = pd.to_datetime(df_ord["data"].tail(1).squeeze()).date()
+    prev_rows = []
+
+    for step in range(1, 8):
+        dt_futura = ultima_data + timedelta(days=step)
+        fator_fds = 0.91 if dt_futura.weekday() >= 5 else 1.02
+        idx_futuro = n - 1 + step
+
+        carga_prev = max(1000.0, (int_carga + slp_carga * idx_futuro) * fator_fds)
+        margem_carga = max(carga_prev * 0.025, std_carga * (1.0 + step * 0.12))
+
+        pld_prev = max(61.07, int_pld + slp_pld * idx_futuro)
+        margem_pld = max(pld_prev * 0.04, std_pld * (1.0 + step * 0.15))
+
+        prev_rows.append(
+            {
+                "data": dt_futura,
+                "carga_prev": round(carga_prev, 1),
+                "carga_min": round(max(0.0, carga_prev - margem_carga), 1),
+                "carga_max": round(carga_prev + margem_carga, 1),
+                "pld_prev": round(pld_prev, 2),
+                "pld_min": round(max(61.07, pld_prev - margem_pld), 2),
+                "pld_max": round(pld_prev + margem_pld, 2),
+            }
+        )
+
+    return pd.DataFrame(prev_rows)
+
+
+def gerar_diagnostico_inteligente(
+    subsistema: str,
+    ear_atual: float,
+    pct_renovavel: float,
+    pld_atual: float,
+    pld_medio: float,
+    var_carga_pct: float,
+) -> list:
+    insights = []
+
+    if ear_atual < 40.0:
+        insights.append(
+            (
+                "🔴",
+                "Risco Hidrológico Crítico (Despacho Térmico Elevado)",
+                f"Os reservatórios em {subsistema} atingiram {ear_atual:.1f}%, patamar que exige acionamento intenso de usinas termelétricas. Recomenda-se travar contratos de longo prazo no ACL e revisar metas de autoprodução.",
+            )
+        )
+    elif ear_atual < 60.0:
+        insights.append(
+            (
+                "🟠",
+                "Atenção Hidrológica Moderada",
+                f"O nível de armazenamento ({ear_atual:.1f}%) está na faixa de cautela. Operações industriais com exposição superior a 30% no mercado spot devem monitorar gatilhos semanais de PLD.",
+            )
+        )
+    else:
+        insights.append(
+            (
+                "🟢",
+                "Segurança Hídrica Confortável",
+                f"Com reservatórios em {ear_atual:.1f}%, o sistema opera com folga hídrica, reduzindo a necessidade de despacho térmico fora da ordem de mérito.",
+            )
+        )
+
+    if pld_atual > pld_medio * 1.08:
+        insights.append(
+            (
+                "📈",
+                "Pressão de Alta no Custo Marginal (PLD)",
+                f"O PLD atual (R$ {pld_atual:.2f}/MWh) está {((pld_atual / max(pld_medio, 1)) - 1) * 100:.1f}% acima da média do período. Avalie modulação de carga em horários de ponta (18h–21h).",
+            )
+        )
+    else:
+        insights.append(
+            (
+                "💡",
+                "Janela Favorável para Flexibilidade Operacional",
+                f"O PLD atual (R$ {pld_atual:.2f}/MWh) opera alinhado ou abaixo da média histórica recente, favorecendo processos eletrointensivos e recarga térmica/storage.",
+            )
+        )
+
+    if pct_renovavel >= 82.0:
+        insights.append(
+            (
+                "🌱",
+                "Alta Penetração Renovável & Descarbonização",
+                f"{pct_renovavel:.1f}% da geração no recorte veio de fontes limpas (Hídrica, Eólica e Solar) — indicador estratégico para relatórios ESG e certificação I-REC.",
+            )
+        )
+    elif var_carga_pct > 4.0:
+        insights.append(
+            (
+                "⚡",
+                "Aceleração de Demanda Elétrica",
+                f"A carga elétrica avançou {var_carga_pct:+.1f}% na ponta do período, sinalizando aquecimento da atividade industrial e comercial no subsistema.",
+            )
+        )
+
+    return insights

@@ -1,5 +1,4 @@
 from datetime import datetime
-from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -11,6 +10,8 @@ from dados_sin import (
     MAPA_NOMES_SUBSISTEMA,
     carregar_dados_ons_ou_fallback,
     classificar_risco_hidrologico,
+    gerar_diagnostico_inteligente,
+    gerar_previsao_7_dias,
 )
 
 st.set_page_config(
@@ -23,7 +24,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-        @import url('https://googleapis.com');
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
         :root {
             color-scheme: light !important;
@@ -131,7 +132,7 @@ def obter_base_sin():
 df_bruto, status_fonte, online = obter_base_sin()
 df_all = df_bruto.copy()
 
-# Cabeçalho Visual com Estilos Inline (Blindado contra Dark Mode)
+# Cabeçalho Visual Blindado
 st.markdown(
     f"""
     <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0369a1 100%); padding: 24px 28px; border-radius: 16px; color: #ffffff; margin-bottom: 20px; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.18);">
@@ -142,7 +143,7 @@ st.markdown(
             ⚡ Inteligência Operacional e Custo Energético Industrial — SIN
         </h1>
         <p style="font-size: 0.9rem; color: #e2e8f0; margin-top: 6px; margin-bottom: 0;">
-            Monitoramento de carga elétrica, reservatórios hídricos (EAR), matriz de geração e impacto do PLD na operação industrial.
+            Monitoramento de carga elétrica, reservatórios hídricos (EAR), previsão de 7 dias e impacto do PLD na operação industrial.
         </p>
     </div>
     """,
@@ -260,9 +261,7 @@ else:
 # Cálculos dos KPIs
 ultima_linha = df_view.tail(1).squeeze()
 primeira_linha = df_view.head(1).squeeze()
-
 carga_media = float(df_view["carga_mwmed"].mean())
-
 var_carga_pct = ((float(ultima_linha["carga_mwmed"]) / max(float(primeira_linha["carga_mwmed"]), 1.0)) - 1.0) * 100.0
 ear_atual = float(ultima_linha["ear_pct"])
 risco_atual = str(ultima_linha["risco_hidrologico"])
@@ -279,7 +278,7 @@ pct_renovavel = (total_renovavel / max(total_gerado, 1.0)) * 100.0
 pld_medio = float(df_view["pld_rs_mwh"].mean())
 pld_atual = float(ultima_linha["pld_rs_mwh"])
 
-#Cards de KPI (4 colunas)#
+"Cards de KPI (4 colunas)"
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric(
@@ -306,20 +305,122 @@ value=f"R$ {pld_medio:,.2f}/MWh".replace(",", "X").replace(".", ",").replace("X"
 delta=f"Atual: R$ {pld_atual:.2f}/MWh",
 delta_color="off",
 )
+
+"Melhoria 2: Diagnóstico Automático Inteligente da Sala de Situação"
+
+insights = gerar_diagnostico_inteligente(
+subsistema=sub_sel,
+ear_atual=ear_atual,
+pct_renovavel=pct_renovavel,
+pld_atual=pld_atual,
+pld_medio=pld_medio,
+var_carga_pct=var_carga_pct,
+)
+st.write("")
+with st.container(border=True):
+    st.markdown(
+f'🧠 Diagnóstico Operacional Automático — {sub_sel}',
+unsafe_allow_html=True,
+)
+cols_ins = st.columns(len(insights))
+for col_box, (icone, titulo_ins, texto_ins) in zip(cols_ins, insights):
+    with col_box:
+        st.markdown(
+f"""
+
+
+{icone} {titulo_ins}
+
+
+{texto_ins}
+
+
+""",
+unsafe_allow_html=True,
+)
 st.write("")
 
 #Abas Analíticas#
 
-aba_operacao, aba_simulador, aba_dados = st.tabs(
+aba_operacao, aba_previsao, aba_simulador, aba_dados = st.tabs(
 [
-"📊 Operação do Sistema & Matriz Elétrica",
-"🏭 Simulador de Custo Industrial ('E se?')",
-"📋 Consolidado Regional & Exportação",
+"📊 Operação & Mapa do SIN",
+"🔮 Previsão 7 Dias (Forecast)",
+"🏭 Simulador de Custo Industrial",
+"📋 Consolidado Regional & CSV",
 ]
 )
+CORES_RISCO = {
+"Confortável": "#16a34a",
+"Atenção": "#f59e0b",
+"Crítico": "#dc2626",
+}
 with aba_operacao:
-    col_g1, col_g2 = st.columns((1.1, 1.0), gap="medium")
-with col_g1:
+# Linha 1 da Aba Operação: Mapa dos Subsistemas + Composição de Geração
+    col_mapa, col_matriz = st.columns((1.0, 1.15), gap="medium")
+with col_mapa:
+    with st.container(border=True):
+        st.markdown(
+'🗺️ Mapa Georreferenciado dos Subsistemas (SIN)',
+unsafe_allow_html=True,
+)
+st.markdown(
+'Tamanho proporcional à carga média (MWmed) • Cor indica risco hidrológico (EAR)',
+unsafe_allow_html=True,
+)
+df_mapa = (
+df_periodo.groupby(["subsistema", "lat", "lon", "polo_principal"], as_index=False)
+.agg(
+carga_media=("carga_mwmed", "mean"),
+ear_atual=("ear_pct", "last"),
+pld_medio=("pld_rs_mwh", "mean"),
+)
+)
+df_mapa["Risco Hidrológico"] = df_mapa["ear_atual"].apply(classificar_risco_hidrologico)
+fig_map = px.scatter_map(
+df_mapa,
+lat="lat",
+lon="lon",
+size="carga_media",
+color="Risco Hidrológico",
+color_discrete_map=CORES_RISCO,
+category_orders={"Risco Hidrológico": ["Crítico", "Atenção", "Confortável"]},
+size_max=34,
+zoom=3.1,
+center={"lat": -15.5, "lon": -49.5},
+hover_name="subsistema",
+hover_data={
+"polo_principal": True,
+"carga_media": ":,.0f",
+"ear_atual": ":.1f",
+"pld_medio": ":.2f",
+"lat": False,
+"lon": False,
+},
+labels={
+"polo_principal": "Polos Industriais",
+"carga_media": "Carga Média (MWmed)",
+"ear_atual": "EAR Atual (%)",
+"pld_medio": "PLD Médio (R$/MWh)",
+},
+)
+fig_map.update_layout(
+map_style="carto-positron",
+height=340,
+margin=dict(l=0, r=0, t=0, b=0),
+legend=dict(
+orientation="h",
+yanchor="bottom",
+y=0.02,
+xanchor="left",
+x=0.02,
+bgcolor="rgba(255,255,255,0.92)",
+bordercolor="#cbd5e1",
+borderwidth=1,
+),
+)
+st.plotly_chart(fig_map, use_container_width=True)
+with col_matriz:
     with st.container(border=True):
         st.markdown(
 f'⚡ Composição Diária da Geração por Fonte — {sub_sel}',
@@ -358,14 +459,16 @@ yaxis=dict(title="MWmed", gridcolor="#f1f5f9"),
 hovermode="x unified",
 )
 st.plotly_chart(fig_area, use_container_width=True)
-with col_g2:
+# Linha 2 da Aba Operação: EAR x PLD + Curva de Carga
+col_dual, col_carga = st.columns((1.0, 1.0), gap="medium")
+with col_dual:
     with st.container(border=True):
         st.markdown(
 '💧 Reservatórios (EAR %) × Custo da Energia (PLD)',
 unsafe_allow_html=True,
 )
 st.markdown(
-'Impacto da armazenagem hídrica sobre o preço de liquidação (R$/MWh)',
+'Relação inversa entre armazenagem hídrica e preço spot',
 unsafe_allow_html=True,
 )
 fig_dual = make_subplots(specs=[[{"secondary_y": True}]])
@@ -375,7 +478,7 @@ x=df_view["data"],
 y=df_view["ear_pct"],
 name="EAR Reservatórios (%)",
 mode="lines+markers",
-line=dict(color="#0284c7", width=2.8),
+line=dict(color="#0284c7", width=2.6),
 marker=dict(size=4),
 ),
 secondary_y=False,
@@ -386,12 +489,12 @@ x=df_view["data"],
 y=df_view["pld_rs_mwh"],
 name="PLD (R$/MWh)",
 mode="lines",
-line=dict(color="#dc2626", width=2.5, dash="dot"),
+line=dict(color="#dc2626", width=2.4, dash="dot"),
 ),
 secondary_y=True,
 )
 fig_dual.update_layout(
-height=340,
+height=280,
 plot_bgcolor="rgba(0,0,0,0)",
 paper_bgcolor="rgba(0,0,0,0)",
 margin=dict(l=10, r=10, t=20, b=10),
@@ -401,13 +504,14 @@ hovermode="x unified",
 fig_dual.update_yaxes(title_text="EAR (%)", secondary_y=False, range=(0, 100), gridcolor="#f1f5f9")
 fig_dual.update_yaxes(title_text="PLD (R$/MWh)", secondary_y=True, showgrid=False)
 st.plotly_chart(fig_dual, use_container_width=True)
-with st.container(border=True):
-    st.markdown(
+with col_carga:
+    with st.container(border=True):
+        st.markdown(
 f'📈 Curva de Carga Elétrica Diária — {sub_sel}',
 unsafe_allow_html=True,
 )
 st.markdown(
-'Comportamento da demanda industrial e comercial (MWmed) ao longo dos dias úteis e fins de semana',
+'Demanda diária (MWmed) colorida por status de risco hidrológico',
 unsafe_allow_html=True,
 )
 fig_carga = px.bar(
@@ -415,21 +519,173 @@ df_view,
 x="data",
 y="carga_mwmed",
 color="risco_hidrologico",
-color_discrete_map={
-"Confortável": "#16a34a",
-"Atenção": "#f59e0b",
-"Crítico": "#dc2626",
-},
-labels={"data": "Data", "carga_mwmed": "Carga (MWmed)", "risco_hidrologico": "Risco Hidrológico"},
+color_discrete_map=CORES_RISCO,
+labels={"data": "Data", "carga_mwmed": "Carga (MWmed)", "risco_hidrologico": "Risco"},
 )
 fig_carga.update_layout(
-height=260,
+height=280,
 plot_bgcolor="rgba(0,0,0,0)",
 paper_bgcolor="rgba(0,0,0,0)",
-margin=dict(l=10, r=10, t=15, b=10),
+margin=dict(l=10, r=10, t=20, b=10),
 yaxis=dict(gridcolor="#f1f5f9"),
 )
 st.plotly_chart(fig_carga, use_container_width=True)
+with aba_previsao:
+    df_forecast = gerar_previsao_7_dias(df_view)
+df_hist_recente = df_view.tail(14).copy()
+col_f1, col_f2 = st.columns(2, gap="medium")
+with col_f1:
+    with st.container(border=True):
+        st.markdown(
+f'🔮 Projeção de Carga Elétrica (7 Dias) — {sub_sel}',
+unsafe_allow_html=True,
+)
+st.markdown(
+'Histórico recente (14d) + tendência projetada com faixa de confiança',
+unsafe_allow_html=True,
+)
+fig_fc_carga = go.Figure()
+fig_fc_carga.add_trace(
+go.Scatter(
+x=df_hist_recente["data"],
+y=df_hist_recente["carga_mwmed"],
+name="Observado (MWmed)",
+mode="lines+markers",
+line=dict(color="#0f172a", width=2.5),
+)
+)
+if not df_forecast.empty:
+    fig_fc_carga.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["carga_max"],
+mode="lines",
+line=dict(width=0),
+showlegend=False,
+hoverinfo="skip",
+)
+)
+fig_fc_carga.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["carga_min"],
+mode="lines",
+line=dict(width=0),
+fill="tonexty",
+fillcolor="rgba(37, 99, 235, 0.16)",
+name="Intervalo de Confiança",
+)
+)
+fig_fc_carga.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["carga_prev"],
+name="Previsão 7d (MWmed)",
+mode="lines+markers",
+line=dict(color="#2563eb", width=2.8, dash="dash"),
+)
+)
+fig_fc_carga.update_layout(
+height=320,
+plot_bgcolor="rgba(0,0,0,0)",
+paper_bgcolor="rgba(0,0,0,0)",
+margin=dict(l=10, r=10, t=20, b=10),
+legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+yaxis=dict(title="MWmed", gridcolor="#f1f5f9"),
+hovermode="x unified",
+)
+st.plotly_chart(fig_fc_carga, use_container_width=True)
+with col_f2:
+    with st.container(border=True):
+        st.markdown(
+f'💹 Projeção de Custo Spot / PLD (7 Dias) — {sub_sel}',
+unsafe_allow_html=True,
+)
+st.markdown(
+'Tendência de preço (R$/MWh) e banda de volatilidade para programação industrial',
+unsafe_allow_html=True,
+)
+fig_fc_pld = go.Figure()
+fig_fc_pld.add_trace(
+go.Scatter(
+x=df_hist_recente["data"],
+y=df_hist_recente["pld_rs_mwh"],
+name="PLD Observado (R$/MWh)",
+mode="lines+markers",
+line=dict(color="#0f172a", width=2.5),
+)
+)
+if not df_forecast.empty:
+    fig_fc_pld.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["pld_max"],
+mode="lines",
+line=dict(width=0),
+showlegend=False,
+hoverinfo="skip",
+)
+)
+fig_fc_pld.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["pld_min"],
+mode="lines",
+line=dict(width=0),
+fill="tonexty",
+fillcolor="rgba(220, 38, 38, 0.14)",
+name="Banda de Volatilidade",
+)
+)
+fig_fc_pld.add_trace(
+go.Scatter(
+x=df_forecast["data"],
+y=df_forecast["pld_prev"],
+name="PLD Projetado 7d",
+mode="lines+markers",
+line=dict(color="#dc2626", width=2.8, dash="dash"),
+)
+)
+fig_fc_pld.update_layout(
+height=320,
+plot_bgcolor="rgba(0,0,0,0)",
+paper_bgcolor="rgba(0,0,0,0)",
+margin=dict(l=10, r=10, t=20, b=10),
+legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+yaxis=dict(title="R$/MWh", gridcolor="#f1f5f9"),
+hovermode="x unified",
+)
+st.plotly_chart(fig_fc_pld, use_container_width=True)
+if not df_forecast.empty:
+    with st.container(border=True):
+        st.markdown(
+'📅 Tabela Detalhada de Previsão (Próximos 7 Dias)',
+unsafe_allow_html=True,
+)
+df_fc_tab = df_forecast.copy()
+df_fc_tab.columns = [
+"Data Prevista",
+"Carga Projetada (MWmed)",
+"Carga Mínima (IC)",
+"Carga Máxima (IC)",
+"PLD Projetado (R$/MWh)",
+"PLD Mínimo (IC)",
+"PLD Máximo (IC)",
+]
+st.dataframe(
+df_fc_tab.style.format(
+{
+"Carga Projetada (MWmed)": "{:,.1f}",
+"Carga Mínima (IC)": "{:,.1f}",
+"Carga Máxima (IC)": "{:,.1f}",
+"PLD Projetado (R$/MWh)": "R$ {:.2f}",
+"PLD Mínimo (IC)": "R$ {:.2f}",
+"PLD Máximo (IC)": "R$ {:.2f}",
+}
+),
+use_container_width=True,
+hide_index=True,
+)
 with aba_simulador:
     with st.container(border=True):
         st.markdown(
@@ -446,7 +702,7 @@ pct_spot = c_sim2.slider("Exposição ao Mercado Livre / Spot (%)", min_value=10
 ganho_eficiencia = c_sim3.slider("Meta de Eficiência Energética (%)", min_value=0, max_value=25, value=8, step=1)
 horas_mes = 730.0
 mwh_mes = consumo_mw * horas_mes
-preco_contrato_fixo = 165.0  # R$/MWh referência ACL
+preco_contrato_fixo = 165.0
 fracao_spot = pct_spot / 100.0
 fracao_fixa = 1.0 - fracao_spot
 tarifa_media_atual = (fracao_fixa * preco_contrato_fixo) + (fracao_spot * pld_atual)
@@ -519,7 +775,7 @@ f'Médias operacionais e última leitura na janela selecionada ({janela_label})'
 unsafe_allow_html=True,
 )
 df_resumo = (
-df_periodo.groupby("subsistema", as_index=False)
+df_periodo.groupby(["subsistema", "polo_principal"], as_index=False)
 .agg(
 carga_media=("carga_mwmed", "mean"),
 ear_atual=("ear_pct", "last"),
@@ -535,6 +791,7 @@ df_resumo["Status Hidrológico"] = df_resumo["ear_atual"].apply(classificar_risc
 df_resumo_exibir = df_resumo.copy()
 df_resumo_exibir.columns = [
 "Subsistema",
+"Polos Industriais",
 "Carga Média (MWmed)",
 "EAR Atual (%)",
 "PLD Médio (R$/MWh)",
@@ -558,7 +815,7 @@ def estilo_risco(val):
         return "background-color: #fef2f2; color: #dc2626; font-weight: bold;"
     if val == "Atenção":
         return "background-color: #fffbeb; color: #d97706; font-weight: bold;"
-    return "background-color: #f0fdf4; color: #16a34a; font-weight: bold;"
+        return "background-color: #f0fdf4; color: #16a34a; font-weight: bold;"
 st.dataframe(
 df_resumo_exibir.style.map(estilo_risco, subset=["Status Hidrológico"]).format(
 {
