@@ -132,7 +132,7 @@ def carregar_dados_ons_ou_fallback(dias: int = 90):
     ear_atualizado = False
 
     try:
-        r_carga = requests.get(url_carga, headers=headers, timeout=10)
+        r_carga = requests.get(url_carga, headers=headers, timeout=(2, 3))
         if r_carga.status_code == 200 and len(r_carga.text) > 200:
             df_c = pd.read_csv(io.StringIO(r_carga.text), sep=";")
             df_c.columns = [c.strip().lower() for c in df_c.columns]
@@ -169,7 +169,7 @@ def carregar_dados_ons_ou_fallback(dias: int = 90):
         pass
 
     try:
-        r_ear = requests.get(url_ear, headers=headers, timeout=10)
+        r_ear = requests.get(url_ear, headers=headers, timeout=(2, 3))
         if r_ear.status_code == 200 and len(r_ear.text) > 200:
             df_e = pd.read_csv(io.StringIO(r_ear.text), sep=";")
             df_e.columns = [c.strip().lower() for c in df_e.columns]
