@@ -19,7 +19,7 @@ st.set_page_config(page_title="Inteligência Energética — SIN", page_icon="�
 st.markdown(
     """
     <style>
-        @import url('https://googleapis.com');
+        
         :root { color-scheme: light !important; }
         html, body, [class*="css"], .stApp { font-family: 'Inter', sans-serif; background-color: #f8fafc !important; color: #0f172a !important; }
         .block-container { padding-top: 1.4rem; padding-bottom: 2.5rem; max-width: 1440px; }
