@@ -4,6 +4,8 @@ Dashboard interativo desenvolvido em **Python** e **Streamlit** para monitoramen
 
 O projeto integra séries diárias de **Carga de Energia (MWmed)**, **Energia Armazenada nos Reservatórios (EAR %)**, **Matriz de Geração por Fonte** (Hídrica, Eólica, Solar e Térmica) e **Preço de Liquidação das Diferenças (PLD — R\$/MWh)**, conectando-se aos buckets públicos de Dados Abertos do **ONS** com contingência automática e suporte a upload de planilhas oficiais (`.csv`).
 
+
+![alt text](dashboard_inteligencia_operacional.png)
 ---
 
 ## 🎯 Funcionalidades e Valor para Engenharia & Indústria
